@@ -82,28 +82,43 @@ function addMessage(text: string, reply: string): void {
   render();
 }
 
+function srLabel(text: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = "sr-only";
+  span.textContent = text;
+  return span;
+}
+
 function makeExchangeEl(message: Message): HTMLLIElement {
   const li = document.createElement("li");
   li.className = "exchange msg-enter";
   li.dataset.mid = String(message.id);
 
-  const userP = document.createElement("p");
-  userP.className = "bubble user";
-  const userTag = document.createElement("span");
-  userTag.className = "prompt-tag";
-  userTag.textContent = "you>";
-  userP.append(userTag, document.createTextNode(` ${message.text}`));
+  const userRow = document.createElement("div");
+  userRow.className = "row user";
+  const userBubble = document.createElement("p");
+  userBubble.className = "bubble user";
+  userBubble.append(srLabel("You: "), document.createTextNode(message.text));
+  const userAvatar = document.createElement("span");
+  userAvatar.className = "avatar user";
+  userAvatar.setAttribute("aria-hidden", "true");
+  userAvatar.textContent = "Y";
+  userRow.append(userBubble, userAvatar);
 
-  const aiP = document.createElement("p");
-  aiP.className = "bubble assistant";
-  const aiTag = document.createElement("span");
-  aiTag.className = "prompt-tag";
-  aiTag.textContent = "ai>";
+  const aiRow = document.createElement("div");
+  aiRow.className = "row assistant";
+  const aiAvatar = document.createElement("span");
+  aiAvatar.className = "avatar assistant";
+  aiAvatar.setAttribute("aria-hidden", "true");
+  aiAvatar.textContent = "✦";
+  const aiBubble = document.createElement("p");
+  aiBubble.className = "bubble assistant";
   const aiText = document.createElement("span");
   applyTypewriter(aiText, replyFor.get(message.id) ?? "");
-  aiP.append(aiTag, document.createTextNode(" "), aiText);
+  aiBubble.append(srLabel("Assistant: "), aiText);
+  aiRow.append(aiAvatar, aiBubble);
 
-  li.append(userP, aiP);
+  li.append(userRow, aiRow);
   return li;
 }
 

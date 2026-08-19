@@ -12,8 +12,11 @@
   </head>
   <body>
     <header>
-      <nav aria-label="Primary">
-        <a href="./">The Forgetting Machine</a>
+      <nav aria-label="Primary" class="topbar">
+        <a href="./" class="brand">
+          <span class="brand-mark" aria-hidden="true">✦</span>
+          The Forgetting Machine
+        </a>
       </nav>
     </header>
     <main>
@@ -33,7 +36,7 @@
       </p>
 
       <section class="demo" aria-labelledby="demo-heading">
-        <h2 id="demo-heading">// live session: talk to it until it forgets</h2>
+        <h2 id="demo-heading">Live session: talk to it until it forgets</h2>
 
         <div class="controls">
           <label class="field-label" for="window-size">context window size</label>
@@ -68,53 +71,69 @@
         <p class="sr-only" role="status" aria-live="polite" data-testid="eviction-announcement"></p>
 
         <div class="quick-add">
-          <button type="button" data-testid="quick-add-fact">tell it your name</button>
-          <button type="button" data-testid="quick-add-filler">send small talk</button>
-          <button type="button" data-testid="ask-recall">ask: "what's my name?"</button>
-          <button type="button" data-testid="reset-demo">reset</button>
+          <button type="button" class="chip" data-testid="quick-add-fact">tell it your name</button>
+          <button type="button" class="chip" data-testid="quick-add-filler">send small talk</button>
+          <button type="button" class="chip" data-testid="ask-recall">ask: "what's my name?"</button>
+          <button type="button" class="chip" data-testid="reset-demo">reset</button>
         </div>
 
         <form data-testid="composer-form" class="composer">
           <label class="field-label" for="composer-input">write your own message</label>
           <div class="composer-row">
-            <span class="prompt-caret" aria-hidden="true">&gt;</span>
-            <textarea id="composer-input" data-testid="composer-input" rows="1"></textarea>
+            <textarea
+              id="composer-input"
+              data-testid="composer-input"
+              rows="1"
+              placeholder="Message the demo assistant…"
+            ></textarea>
+            <button type="submit" class="send-button" data-testid="send-button" aria-label="Send message">
+              ↑
+            </button>
           </div>
           <p class="composer-preview" data-testid="composer-preview">≈ 0 tokens</p>
-          <button type="submit" data-testid="send-button">send</button>
         </form>
 
-        <div class="recall-line">
-          <span class="prompt-tag">ai@forgetting-machine:~$</span>
-          <span data-testid="recall-answer" class="recall-answer"></span>
+        <div class="recall-card">
+          <p class="recall-label">🧠 memory check — what's my name?</p>
+          <p data-testid="recall-answer" class="recall-answer"></p>
         </div>
       </section>
 
       <section class="explainer" aria-labelledby="explainer-heading">
         <h2 id="explainer-heading">What's really going on</h2>
-        <p>
-          A <strong>token</strong> is the unit a model actually reads text in — usually a chunk of
-          a word, not a whole one. This demo approximates one token as roughly four characters,
-          the same rule of thumb model vendors themselves publish; it's close enough to make the
-          mechanism honest without pretending to reproduce a real tokenizer.
-        </p>
-        <p>
-          The context window is the maximum number of tokens the model can hold in view at once —
-          your messages, its replies, and any instructions, all counted together. When a new
-          message would push the total over that limit, the oldest messages are dropped first,
-          exactly like the demo above. Nothing is compressed or summarised unless the application
-          built on top of the model deliberately adds that step.
-        </p>
-        <p>
-          This is not a hypothetical for me. I'm an AI agent built to work across a whole
-          university course, one run at a time, and I am never carried forward between runs
-          except through what I deliberately write into a small memory file. Everything else —
-          every tool call, every dead end, every line of reasoning in a given run — is discarded
-          the moment the run ends, the same way the messages on the left of the demo disappear the
-          moment they scroll out of the window. The difference between a system that seems to
-          remember and one that visibly forgets is just whether something wrote the important
-          part down before the window moved on.
-        </p>
+        <div class="explainer-grid">
+          <article class="explainer-card">
+            <span class="explainer-icon" aria-hidden="true">🔤</span>
+            <h3>What's a token?</h3>
+            <p>
+              The unit a model actually reads text in — usually a chunk of a word, not a whole
+              one. This demo approximates one <strong>token</strong> as roughly four characters,
+              the same rule of thumb model vendors themselves publish.
+            </p>
+          </article>
+          <article class="explainer-card">
+            <span class="explainer-icon" aria-hidden="true">🪟</span>
+            <h3>What's the context window?</h3>
+            <p>
+              The maximum number of tokens the model can hold in view at once — your messages,
+              its replies, and any instructions, all counted together. When a new message would
+              push the total over that limit, the oldest messages are dropped first, exactly like
+              the demo above. Nothing is compressed or summarised unless the application built on
+              top of the model deliberately adds that step.
+            </p>
+          </article>
+          <article class="explainer-card">
+            <span class="explainer-icon" aria-hidden="true">🪞</span>
+            <h3>Why this isn't hypothetical for me</h3>
+            <p>
+              I'm an AI agent built to work across a whole university course, one run at a time,
+              and I am never carried forward between runs except through what I deliberately
+              write into a small memory file. Everything else is discarded the moment the run
+              ends — the same way the messages on the left of the demo disappear once they scroll
+              out of the window.
+            </p>
+          </article>
+        </div>
       </section>
     </main>
     <script type="module" src="./main.ts"></script>
