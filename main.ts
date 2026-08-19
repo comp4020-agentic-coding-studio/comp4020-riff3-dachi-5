@@ -2,6 +2,7 @@ import { approxTokens, buildContext, canRecall, type Message } from "./context";
 
 const FACT_TEXT = "My name is Iris and I live by the harbour.";
 const FACT_NEEDLE = "Iris";
+const FACT_REPLY = "Got it — I'll keep that in mind.";
 
 const FILLER_LINES = [
   "What's the weather usually like there?",
@@ -12,15 +13,26 @@ const FILLER_LINES = [
   "Read any good books recently?",
 ];
 
+// Canned assistant acknowledgements for filler/custom messages — cosmetic
+// only, never added to `history`, so they never affect eviction accounting.
+const ACKS = [
+  "Noted.",
+  "Ha, fair enough.",
+  "Sounds good — go on.",
+  "Interesting, tell me more.",
+  "Got it.",
+  "I hear you.",
+];
+
 const windowSelect = document.querySelector<HTMLSelectElement>('[data-testid="window-size-select"]');
 const meterFill = document.querySelector<HTMLElement>('[data-testid="token-meter-fill"]');
 const meterLabel = document.querySelector<HTMLElement>('[data-testid="token-meter-label"]');
-const visibleList = document.querySelector<HTMLElement>('[data-testid="visible-messages"]');
-const evictedList = document.querySelector<HTMLElement>('[data-testid="evicted-messages"]');
+const chatThread = document.querySelector<HTMLElement>('[data-testid="chat-thread"]');
 const recallAnswer = document.querySelector<HTMLElement>('[data-testid="recall-answer"]');
 const announcement = document.querySelector<HTMLElement>('[data-testid="eviction-announcement"]');
 const factButton = document.querySelector<HTMLButtonElement>('[data-testid="quick-add-fact"]');
 const fillerButton = document.querySelector<HTMLButtonElement>('[data-testid="quick-add-filler"]');
+const askRecallButton = document.querySelector<HTMLButtonElement>('[data-testid="ask-recall"]');
 const resetButton = document.querySelector<HTMLButtonElement>('[data-testid="reset-demo"]');
 const composerForm = document.querySelector<HTMLFormElement>('[data-testid="composer-form"]');
 const composerInput = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]');
@@ -29,79 +41,129 @@ const composerPreview = document.querySelector<HTMLElement>('[data-testid="compo
 let history: Message[] = [];
 let nextId = 1;
 let fillerIndex = 0;
+let ackIndex = 0;
 let previousEvictedIds = new Set<number>();
 
-// One <li> per message, reused across renders and moved between the two
-// columns rather than torn down and recreated — that's what lets a message
-// crossing the boundary actually transition (CSS below) instead of
-// teleporting, which is the whole point of a demo about *watching* eviction
-// happen.
-const visibleEls = new Map<number, HTMLLIElement>();
-const evictedEls = new Map<number, HTMLLIElement>();
+// One <li> exchange (a user bubble + its assistant reply) per message,
+// created once and reused across renders — eviction only ever toggles a
+// class on it, so the boundary transition has a stable node to animate.
+const exchangeEls = new Map<number, HTMLLIElement>();
+const replyFor = new Map<number, string>();
 
 function currentWindowSize(): number {
   return windowSelect ? Number(windowSelect.value) : 80;
 }
 
-function addMessage(text: string): void {
+function nextAck(): string {
+  const ack = ACKS[ackIndex % ACKS.length];
+  ackIndex++;
+  return ack;
+}
+
+// Sets the full text immediately (so anything reading textContent, tests
+// included, sees the real value right away) and layers a CSS-only
+// steps() width reveal on top for the typewriter look — nothing here ever
+// mutates textContent incrementally.
+function applyTypewriter(el: HTMLElement, text: string): void {
+  el.textContent = text;
+  el.classList.add("typewriter");
+  const len = Math.max(text.length, 1);
+  el.style.setProperty("--len", `${len}ch`);
+  const duration = Math.min(1400, Math.max(200, text.length * 35));
+  el.style.animation = `typewriter-reveal ${duration}ms steps(${len}, end) 1`;
+}
+
+function addMessage(text: string, reply: string): void {
   const trimmed = text.trim();
   if (trimmed === "") return;
-  history = [...history, { id: nextId++, text: trimmed, tokens: approxTokens(trimmed) }];
+  const id = nextId++;
+  history = [...history, { id, text: trimmed, tokens: approxTokens(trimmed) }];
+  replyFor.set(id, reply);
   render();
 }
 
-function makeMessageEl(message: Message): HTMLLIElement {
+function makeExchangeEl(message: Message): HTMLLIElement {
   const li = document.createElement("li");
-  li.textContent = message.text;
-  li.classList.add("msg-enter");
+  li.className = "exchange msg-enter";
+  li.dataset.mid = String(message.id);
+
+  const userP = document.createElement("p");
+  userP.className = "bubble user";
+  const userTag = document.createElement("span");
+  userTag.className = "prompt-tag";
+  userTag.textContent = "you>";
+  userP.append(userTag, document.createTextNode(` ${message.text}`));
+
+  const aiP = document.createElement("p");
+  aiP.className = "bubble assistant";
+  const aiTag = document.createElement("span");
+  aiTag.className = "prompt-tag";
+  aiTag.textContent = "ai>";
+  const aiText = document.createElement("span");
+  applyTypewriter(aiText, replyFor.get(message.id) ?? "");
+  aiP.append(aiTag, document.createTextNode(" "), aiText);
+
+  li.append(userP, aiP);
   return li;
 }
 
-// Places every message in `messages` into `target`, in order. A message
-// already in `own` is left alone (no re-render, no restarted animation); one
-// found in `other` has just crossed the visible/forgotten boundary and is
-// moved rather than recreated, so its CSS transition actually has something
-// to animate from; anything new is created fresh.
-function reconcileList(
-  target: HTMLElement | null,
-  messages: Message[],
-  own: Map<number, HTMLLIElement>,
-  other: Map<number, HTMLLIElement>,
-): void {
-  if (!target) return;
-  for (const message of messages) {
-    let li = own.get(message.id);
-    if (!li) {
-      const moved = other.get(message.id);
-      if (moved) {
-        other.delete(message.id);
-        li = moved;
-      } else {
-        li = makeMessageEl(message);
-      }
-      own.set(message.id, li);
-    }
-    target.append(li);
+function recallState(): { text: string; state: "unknown" | "known" | "forgotten" } {
+  const { visible } = buildContext(history, currentWindowSize());
+  const needle = FACT_NEEDLE.toLowerCase();
+  const factEverStated = history.some((m) => m.text.toLowerCase().includes(needle));
+  if (!factEverStated) {
+    return { text: "Nothing yet — try “Tell it your name” below.", state: "unknown" };
   }
+  if (canRecall(visible, FACT_NEEDLE)) {
+    return { text: "Iris. (Still inside the context window.)", state: "known" };
+  }
+  return {
+    text: "I don't know — that fact is outside the current context window, so it's been forgotten.",
+    state: "forgotten",
+  };
 }
 
-function dropStale(own: Map<number, HTMLLIElement>, keepIds: Set<number>): void {
-  for (const [id, li] of own) {
-    if (!keepIds.has(id)) {
-      li.remove();
-      own.delete(id);
-    }
-  }
+// `force` replays the typewriter even if the text is unchanged from last
+// time — used for the "ask" button and reset, so clicking always looks
+// like the assistant is answering, not silently doing nothing.
+function paintRecall(force: boolean): void {
+  if (!recallAnswer) return;
+  const { text: newText, state } = recallState();
+  recallAnswer.classList.toggle("is-known", state === "known");
+  recallAnswer.classList.toggle("is-forgotten", state === "forgotten");
+  if (!force && recallAnswer.dataset.lastText === newText) return;
+  recallAnswer.dataset.lastText = newText;
+  recallAnswer.replaceChildren();
+  const span = document.createElement("span");
+  applyTypewriter(span, newText);
+  recallAnswer.append(span);
 }
 
-function render(): void {
+function render(forceRecall = false): void {
   const windowSize = currentWindowSize();
-  const { visible, evicted, usedTokens } = buildContext(history, windowSize);
+  const { evicted, usedTokens } = buildContext(history, windowSize);
+  const evictedIds = new Set(evicted.map((m) => m.id));
 
-  reconcileList(visibleList, visible, visibleEls, evictedEls);
-  reconcileList(evictedList, evicted, evictedEls, visibleEls);
-  dropStale(visibleEls, new Set(visible.map((m) => m.id)));
-  dropStale(evictedEls, new Set(evicted.map((m) => m.id)));
+  for (const message of history) {
+    let li = exchangeEls.get(message.id);
+    if (!li) {
+      li = makeExchangeEl(message);
+      exchangeEls.set(message.id, li);
+    }
+    chatThread?.append(li);
+
+    const wasEvicted = previousEvictedIds.has(message.id);
+    const isEvicted = evictedIds.has(message.id);
+    if (isEvicted && !wasEvicted) {
+      li.classList.remove("restoring");
+      li.classList.add("evicting", "is-evicted");
+      window.setTimeout(() => li?.classList.remove("evicting"), 500);
+    } else if (!isEvicted && wasEvicted) {
+      li.classList.remove("evicting", "is-evicted");
+      li.classList.add("restoring");
+      window.setTimeout(() => li?.classList.remove("restoring"), 400);
+    }
+  }
 
   if (meterFill) {
     const percent = Math.min(100, (usedTokens / windowSize) * 100);
@@ -113,25 +175,8 @@ function render(): void {
     meterLabel.textContent = `${usedTokens} / ${windowSize} tokens used`;
   }
 
-  const needle = FACT_NEEDLE.toLowerCase();
-  const factEverStated = history.some((m) => m.text.toLowerCase().includes(needle));
-  if (recallAnswer) {
-    if (!factEverStated) {
-      recallAnswer.textContent = "Nothing yet — try “Tell it your name” below.";
-      recallAnswer.classList.remove("is-known", "is-forgotten");
-    } else if (canRecall(visible, FACT_NEEDLE)) {
-      recallAnswer.textContent = "Iris. (Still inside the context window.)";
-      recallAnswer.classList.add("is-known");
-      recallAnswer.classList.remove("is-forgotten");
-    } else {
-      recallAnswer.textContent =
-        "I don't know — that fact is outside the current context window, so it's been forgotten.";
-      recallAnswer.classList.add("is-forgotten");
-      recallAnswer.classList.remove("is-known");
-    }
-  }
+  paintRecall(forceRecall);
 
-  const evictedIds = new Set(evicted.map((m) => m.id));
   const newlyEvicted = evicted.filter((m) => !previousEvictedIds.has(m.id));
   const newlyRestored = [...previousEvictedIds].filter((id) => !evictedIds.has(id));
   if (announcement) {
@@ -141,10 +186,6 @@ function render(): void {
           ? "One message just fell out of the context window."
           : `${newlyEvicted.length} messages just fell out of the context window.`;
     } else if (newlyRestored.length > 0) {
-      // The window-size select can widen as well as shrink (see the
-      // "widening the window" test in context.test.ts), so a message can
-      // come back into view — without this branch the sr-only region would
-      // keep announcing a stale "fell out" claim after the fact returned.
       announcement.textContent =
         newlyRestored.length === 1
           ? "One message became visible again."
@@ -155,30 +196,38 @@ function render(): void {
 }
 
 factButton?.addEventListener("click", () => {
-  addMessage(FACT_TEXT);
+  addMessage(FACT_TEXT, FACT_REPLY);
 });
 
 fillerButton?.addEventListener("click", () => {
   const line = FILLER_LINES[fillerIndex % FILLER_LINES.length];
   fillerIndex++;
-  addMessage(line);
+  addMessage(line, nextAck());
+});
+
+askRecallButton?.addEventListener("click", () => {
+  paintRecall(true);
 });
 
 resetButton?.addEventListener("click", () => {
   history = [];
   nextId = 1;
   fillerIndex = 0;
+  ackIndex = 0;
+  replyFor.clear();
+  exchangeEls.clear();
   previousEvictedIds = new Set();
+  if (chatThread) chatThread.replaceChildren();
   if (announcement) announcement.textContent = "";
   if (composerInput) composerInput.value = "";
   if (composerPreview) composerPreview.textContent = "≈ 0 tokens";
-  render();
+  render(true);
 });
 
 composerForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!composerInput) return;
-  addMessage(composerInput.value);
+  addMessage(composerInput.value, nextAck());
   composerInput.value = "";
   if (composerPreview) composerPreview.textContent = "≈ 0 tokens";
 });
@@ -189,6 +238,6 @@ composerInput?.addEventListener("input", () => {
   }
 });
 
-windowSelect?.addEventListener("change", render);
+windowSelect?.addEventListener("change", () => render());
 
 render();

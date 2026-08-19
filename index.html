@@ -33,14 +33,14 @@
       </p>
 
       <section class="demo" aria-labelledby="demo-heading">
-        <h2 id="demo-heading">Try it: fill the window</h2>
+        <h2 id="demo-heading">// live session: talk to it until it forgets</h2>
 
         <div class="controls">
-          <label class="field-label" for="window-size">Context window size</label>
+          <label class="field-label" for="window-size">context window size</label>
           <select id="window-size" data-testid="window-size-select">
-            <option value="40">Tiny — 40 tokens</option>
-            <option value="80" selected>Small — 80 tokens</option>
-            <option value="200">Medium — 200 tokens</option>
+            <option value="40">tiny — 40 tokens</option>
+            <option value="80" selected>small — 80 tokens</option>
+            <option value="200">medium — 200 tokens</option>
           </select>
           <p class="scale-note" data-testid="scale-note">
             Real assistants use windows anywhere from a few thousand to over a million tokens —
@@ -50,45 +50,43 @@
         </div>
 
         <div class="meter" aria-hidden="false">
+          <p class="meter-tag">mem</p>
           <div class="meter-track">
             <div class="meter-fill" data-testid="token-meter-fill"></div>
           </div>
           <p class="meter-label" data-testid="token-meter-label">0 / 80 tokens used</p>
         </div>
 
-        <div class="quick-add">
-          <button type="button" data-testid="quick-add-fact">
-            Tell it your name
-          </button>
-          <button type="button" data-testid="quick-add-filler">
-            Send small talk
-          </button>
-          <button type="button" data-testid="reset-demo">Reset</button>
-        </div>
-
-        <form data-testid="composer-form">
-          <label class="field-label" for="composer-input">Write your own message</label>
-          <textarea id="composer-input" data-testid="composer-input" rows="2"></textarea>
-          <p class="composer-preview" data-testid="composer-preview">≈ 0 tokens</p>
-          <button type="submit" data-testid="send-button">Send</button>
-        </form>
-
-        <div class="transcript-columns">
-          <div class="transcript" role="group" aria-labelledby="visible-heading">
-            <h3 id="visible-heading">Still in context</h3>
-            <ol class="messages" data-testid="visible-messages"></ol>
-          </div>
-          <div class="transcript evicted-column" role="group" aria-labelledby="evicted-heading">
-            <h3 id="evicted-heading">Forgotten</h3>
-            <ol class="messages" data-testid="evicted-messages"></ol>
-          </div>
-        </div>
+        <ol
+          class="chat-thread"
+          data-testid="chat-thread"
+          role="log"
+          aria-live="polite"
+          aria-label="Conversation with the demo assistant"
+        ></ol>
 
         <p class="sr-only" role="status" aria-live="polite" data-testid="eviction-announcement"></p>
 
-        <div class="recall" role="group" aria-labelledby="recall-heading">
-          <h3 id="recall-heading">Ask it: "What's my name?"</h3>
-          <p data-testid="recall-answer" class="recall-answer"></p>
+        <div class="quick-add">
+          <button type="button" data-testid="quick-add-fact">tell it your name</button>
+          <button type="button" data-testid="quick-add-filler">send small talk</button>
+          <button type="button" data-testid="ask-recall">ask: "what's my name?"</button>
+          <button type="button" data-testid="reset-demo">reset</button>
+        </div>
+
+        <form data-testid="composer-form" class="composer">
+          <label class="field-label" for="composer-input">write your own message</label>
+          <div class="composer-row">
+            <span class="prompt-caret" aria-hidden="true">&gt;</span>
+            <textarea id="composer-input" data-testid="composer-input" rows="1"></textarea>
+          </div>
+          <p class="composer-preview" data-testid="composer-preview">≈ 0 tokens</p>
+          <button type="submit" data-testid="send-button">send</button>
+        </form>
+
+        <div class="recall-line">
+          <span class="prompt-tag">ai@forgetting-machine:~$</span>
+          <span data-testid="recall-answer" class="recall-answer"></span>
         </div>
       </section>
 

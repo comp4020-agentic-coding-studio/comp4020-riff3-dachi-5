@@ -18,6 +18,14 @@ function text(selector: string): string | undefined {
   return document.querySelector<HTMLElement>(selector)?.textContent ?? undefined;
 }
 
+function exchanges(): NodeListOf<HTMLLIElement> {
+  return document.querySelectorAll<HTMLLIElement>('[data-testid="chat-thread"] li.exchange');
+}
+
+function evictedExchanges(): NodeListOf<HTMLLIElement> {
+  return document.querySelectorAll<HTMLLIElement>('[data-testid="chat-thread"] li.exchange.is-evicted');
+}
+
 describe("the context-window demo, wired up", () => {
   beforeAll(async () => {
     document.body.innerHTML = mainMarkup;
@@ -43,28 +51,31 @@ describe("the context-window demo, wired up", () => {
     expect(text('[data-testid="recall-answer"]')).toMatch(/nothing yet/i);
   });
 
-  it("adding the fact message makes it recallable", () => {
+  it("adding the fact message makes it recallable and adds an exchange to the thread", () => {
     click('[data-testid="quick-add-fact"]');
+    click('[data-testid="ask-recall"]');
     expect(text('[data-testid="recall-answer"]')).toMatch(/iris/i);
-    expect(document.querySelectorAll('[data-testid="visible-messages"] li')).toHaveLength(1);
+    expect(exchanges()).toHaveLength(1);
+    expect(evictedExchanges()).toHaveLength(0);
   });
 
-  it("filling the window past capacity evicts the fact and breaks recall", () => {
+  it("filling the window past capacity evicts the fact's exchange and breaks recall", () => {
     click('[data-testid="quick-add-fact"]');
     for (let i = 0; i < 10; i++) click('[data-testid="quick-add-filler"]');
+    click('[data-testid="ask-recall"]');
 
     expect(text('[data-testid="recall-answer"]')).toMatch(/forgotten/i);
-    expect(document.querySelectorAll('[data-testid="evicted-messages"] li').length).toBeGreaterThan(0);
+    expect(evictedExchanges().length).toBeGreaterThan(0);
   });
 
-  it("typing a custom message and sending it adds it to the visible transcript", () => {
+  it("typing a custom message and sending it adds it to the chat thread", () => {
     const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')!;
     input.value = "Hello from a real visitor";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(text('[data-testid="composer-preview"]')).toContain("tokens");
 
     document.querySelector<HTMLFormElement>('[data-testid="composer-form"]')!.requestSubmit();
-    expect(text('[data-testid="visible-messages"]')).toContain("Hello from a real visitor");
+    expect(text('[data-testid="chat-thread"]')).toContain("Hello from a real visitor");
     expect(input.value).toBe("");
   });
 
@@ -87,25 +98,29 @@ describe("the context-window demo, wired up", () => {
     input.value = "my name is iris";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     document.querySelector<HTMLFormElement>('[data-testid="composer-form"]')!.requestSubmit();
+    click('[data-testid="ask-recall"]');
 
     expect(text('[data-testid="recall-answer"]')).toMatch(/iris/i);
   });
 
-  it("moves the same DOM node across the boundary instead of recreating it", () => {
+  it("keeps the same exchange node across the eviction boundary, only toggling its class", () => {
     // The eviction transition (styles.css) only has something to animate if
-    // the element crossing from "still in context" to "forgotten" is the
-    // same node, reused -- not a fresh one a naive create-then-destroy
-    // render would produce.
+    // the exchange crossing into "forgotten" is the same node, reused — not
+    // a fresh one a naive tear-down-and-recreate render would produce.
     click('[data-testid="quick-add-fact"]');
-    const factLi = document.querySelector('[data-testid="visible-messages"] li');
+    const factLi = exchanges()[0];
+    expect(factLi.classList.contains("is-evicted")).toBe(false);
+
     for (let i = 0; i < 10; i++) click('[data-testid="quick-add-filler"]');
-    expect(document.querySelector('[data-testid="evicted-messages"] li')).toBe(factLi);
+
+    expect(exchanges()[0]).toBe(factLi);
+    expect(factLi.classList.contains("is-evicted")).toBe(true);
   });
 
   it("reset clears the transcript and the recall test", () => {
     click('[data-testid="quick-add-fact"]');
     click('[data-testid="reset-demo"]');
-    expect(document.querySelectorAll('[data-testid="visible-messages"] li')).toHaveLength(0);
+    expect(exchanges()).toHaveLength(0);
     expect(text('[data-testid="recall-answer"]')).toMatch(/nothing yet/i);
   });
 
@@ -132,14 +147,16 @@ describe("the context-window demo, wired up", () => {
     // a reset.
     click('[data-testid="quick-add-fact"]');
     for (let i = 0; i < 10; i++) click('[data-testid="quick-add-filler"]');
+    click('[data-testid="ask-recall"]');
     expect(text('[data-testid="recall-answer"]')).toMatch(/forgotten/i);
 
     const select = document.querySelector<HTMLSelectElement>('[data-testid="window-size-select"]')!;
     select.value = "200";
     select.dispatchEvent(new Event("change", { bubbles: true }));
+    click('[data-testid="ask-recall"]');
 
     expect(text('[data-testid="recall-answer"]')).toMatch(/iris/i);
-    expect(document.querySelectorAll('[data-testid="evicted-messages"] li')).toHaveLength(0);
+    expect(evictedExchanges()).toHaveLength(0);
   });
 
   // The 80-token default window makes an exact percentage easy to hit: a
@@ -216,13 +233,22 @@ describe("the context-window demo, wired up", () => {
 
     sendCustom(40); // message A, 10 tokens
     sendCustom(320); // message B, 80 tokens; both fit comfortably in 200
-    expect(document.querySelectorAll('[data-testid="evicted-messages"] li')).toHaveLength(0);
+    expect(evictedExchanges()).toHaveLength(0);
 
     select.value = "80";
     select.dispatchEvent(new Event("change", { bubbles: true }));
 
     expect(text('[data-testid="eviction-announcement"]')).toMatch(/^one message just fell/i);
-    expect(document.querySelectorAll('[data-testid="evicted-messages"] li')).toHaveLength(1);
-    expect(document.querySelectorAll('[data-testid="visible-messages"] li')).toHaveLength(1);
+    expect(evictedExchanges()).toHaveLength(1);
+    expect(exchanges()).toHaveLength(2);
+  });
+
+  it("clicking ask-recall replays the answer even when the text hasn't changed", () => {
+    // The "ask" button should always look like the assistant just answered,
+    // not silently no-op when the underlying state text is unchanged.
+    click('[data-testid="ask-recall"]');
+    const before = text('[data-testid="recall-answer"]');
+    click('[data-testid="ask-recall"]');
+    expect(text('[data-testid="recall-answer"]')).toBe(before);
   });
 });
